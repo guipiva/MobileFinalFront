@@ -1,6 +1,5 @@
 import { useMemo, useState } from "react";
 import {
-    Platform,
     Pressable,
     ScrollView,
     StyleSheet,
@@ -14,9 +13,11 @@ import {
     HelperText,
     Menu,
     Portal,
+    RadioButton,
     Text,
     TextInput,
 } from "react-native-paper";
+import { API_URL } from "../api-config";
 
 type BrazilianState = {
   uf: string;
@@ -58,8 +59,6 @@ type RegisteredUser = {
   complemento: string;
   estado: string;
 };
-
-import { API_URL } from "../api-config";
 
 function getBrazilianStates(): BrazilianState[] {
   return [
@@ -114,8 +113,15 @@ export function CepSearch() {
   const [editingUserId, setEditingUserId] = useState<number | null>(null);
   const [deleteDialogVisible, setDeleteDialogVisible] = useState(false);
   const [deleteTargetId, setDeleteTargetId] = useState<number | null>(null);
+  const [storageMode, setStorageMode] = useState<'local' | 'online'>('local');
   const [consultaCpf, setConsultaCpf] = useState("");
   const [consultaError, setConsultaError] = useState("");
+
+  // URL do backend MongoDB online.
+  // Se você tiver um servidor MongoDB remoto, substitua pelo endereço do seu backend.
+  // Por exemplo: 'https://meu-backend-mongo.example.com'
+  // Para testar localmente, mantenha este valor e rode `npm run api-mongo`.
+  const ONLINE_API_URL = 'http://localhost:3334';
   const [consultaLoading, setConsultaLoading] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
 
@@ -196,10 +202,11 @@ export function CepSearch() {
     estado: apiUser.ESTADO_US ?? "",
   });
 
-  const fetchAllCadastros = async () => {
+  const fetchAllCadastros = async (mode: 'local' | 'online' = storageMode) => {
     try {
       setConsultaError("");
-      const response = await fetch(`${API_URL}/usuarios`);
+      const baseUrl = mode === 'local' ? API_URL : ONLINE_API_URL;
+      const response = await fetch(`${baseUrl}/usuarios`);
       if (!response.ok) {
         throw new Error("Falha ao buscar cadastros");
       }
@@ -207,7 +214,9 @@ export function CepSearch() {
       setRegisteredUsers((data ?? []).map(mapApiUser));
     } catch {
       setConsultaError(
-        "Sem conexao com API local. Inicie o backend AppSqlite na porta 3333.",
+        mode === 'local'
+          ? "Sem conexão com API local. Inicie o backend AppSqlite na porta 3333."
+          : "Sem conexão com API online. Verifique a URL do backend MongoDB.",
       );
     }
   };
@@ -323,9 +332,10 @@ export function CepSearch() {
         complemento,
       };
 
+      const apiBaseUrl = storageMode === 'local' ? API_URL : ONLINE_API_URL;
       const url = editingUserId
-        ? `${API_URL}/usuarios/${editingUserId}`
-        : `${API_URL}/usuarios`;
+        ? `${apiBaseUrl}/usuarios/${editingUserId}`
+        : `${apiBaseUrl}/usuarios`;
       const method = editingUserId ? "PUT" : "POST";
 
       const response = await fetch(url, {
@@ -344,7 +354,7 @@ export function CepSearch() {
       setCadastroModalVisible(false);
       resetForm();
       setCadastrosExpandidos(true);
-      await fetchAllCadastros();
+      await fetchAllCadastros(storageMode);
     } catch (error) {
       setCpfError(error instanceof Error ? error.message : "Falha no cadastro");
     }
@@ -361,14 +371,19 @@ export function CepSearch() {
       return;
     }
     try {
-      await fetch(`${API_URL}/usuarios/${deleteTargetId}`, {
+      const baseUrl = storageMode === 'local' ? API_URL : ONLINE_API_URL;
+      await fetch(`${baseUrl}/usuarios/${deleteTargetId}`, {
         method: "DELETE",
       });
       setDeleteDialogVisible(false);
       setDeleteTargetId(null);
-      await fetchAllCadastros();
+      await fetchAllCadastros(storageMode);
     } catch {
-      setConsultaError("Nao foi possivel excluir o cadastro.");
+      setConsultaError(
+        storageMode === 'local'
+          ? "Nao foi possivel excluir o cadastro no modo local."
+          : "Nao foi possivel excluir o cadastro no modo online."
+      );
       setDeleteDialogVisible(false);
       setDeleteTargetId(null);
     }
@@ -378,7 +393,7 @@ export function CepSearch() {
     const next = !cadastrosExpandidos;
     setCadastrosExpandidos(next);
     if (next) {
-      await fetchAllCadastros();
+      await fetchAllCadastros(storageMode);
     }
   };
 
@@ -393,7 +408,8 @@ export function CepSearch() {
     setConsultaError("");
 
     try {
-      const response = await fetch(`${API_URL}/usuarios/cpf/${cpfDigits}`);
+      const baseUrl = storageMode === 'local' ? API_URL : ONLINE_API_URL;
+      const response = await fetch(`${baseUrl}/usuarios/cpf/${cpfDigits}`);
       if (response.status === 404) {
         setRegisteredUsers([]);
         setConsultaError("Nenhum cadastro encontrado para esse CPF.");
@@ -405,7 +421,11 @@ export function CepSearch() {
       const data: ApiUser = await response.json();
       setRegisteredUsers([mapApiUser(data)]);
     } catch {
-      setConsultaError("Sem conexao com API local para consultar CPF.");
+      setConsultaError(
+        storageMode === 'local'
+          ? "Sem conexao com API local para consultar CPF."
+          : "Sem conexao com API online para consultar CPF."
+      );
     } finally {
       setConsultaLoading(false);
     }
@@ -416,9 +436,11 @@ export function CepSearch() {
       contentContainerStyle={styles.container}
       showsVerticalScrollIndicator={false}
     >
-      <Text variant="headlineSmall" style={styles.title}>
-        Consulta ViaCEP
-      </Text>
+      <View style={styles.titleWrapper}>
+        <Text style={styles.title}>
+          Consulta ViaCEP
+        </Text>
+      </View>
 
       <TextInput
         label="Digite o CEP"
@@ -433,6 +455,7 @@ export function CepSearch() {
 
       <Button
         mode="contained"
+        buttonColor="#1f51ba"
         onPress={handleSearch}
         disabled={loading}
         style={styles.button}
@@ -453,7 +476,7 @@ export function CepSearch() {
 
       <Card style={styles.card}>
         <Card.Content>
-          <Text variant="titleMedium" style={styles.sectionTitle}>
+          <Text style={styles.sectionTitle}>
             Dados do endereco
           </Text>
 
@@ -526,7 +549,7 @@ export function CepSearch() {
           />
 
           <View style={styles.buttonWrapper}>
-            <Button mode="contained" onPress={() => openCadastroModal()}>
+            <Button mode="contained" buttonColor="#1f51ba" onPress={() => openCadastroModal()}>
               Cadastrar
             </Button>
           </View>
@@ -551,7 +574,7 @@ export function CepSearch() {
         <View style={styles.registeredList}>
           <Card style={styles.registeredCard}>
             <Card.Content>
-              <Text variant="titleSmall" style={styles.sectionTitle}>
+              <Text style={styles.sectionTitle}>
                 Consulta
               </Text>
               <TextInput
@@ -567,12 +590,13 @@ export function CepSearch() {
               <View style={styles.cardActionsLeft}>
                 <Button
                   mode="contained-tonal"
+                  buttonColor="#1f51ba"
                   onPress={handleConsultaCpf}
                   loading={consultaLoading}
                 >
                   Consultar
                 </Button>
-                <Button mode="text" onPress={fetchAllCadastros}>
+                <Button mode="text" textColor="#1f51ba" onPress={() => fetchAllCadastros()}>
                   Limpar
                 </Button>
               </View>
@@ -593,7 +617,7 @@ export function CepSearch() {
               {paginatedUsers.map((user) => (
                 <Card key={user.id} style={styles.registeredCard}>
                   <Card.Content>
-                    <Text variant="titleMedium" style={styles.registeredName}>
+                    <Text style={styles.registeredName}>
                       {user.nome}
                     </Text>
                     <Text style={styles.registeredInfo}>
@@ -623,6 +647,7 @@ export function CepSearch() {
                       <Button
                         mode="outlined"
                         compact
+                        textColor="#1f51ba"
                         onPress={() => openCadastroModal(user)}
                       >
                         Editar
@@ -694,6 +719,7 @@ export function CepSearch() {
         <Dialog
           visible={cadastroModalVisible}
           onDismiss={() => setCadastroModalVisible(false)}
+          style={styles.dialog}
         >
           <Dialog.Title>
             {editingUserId ? "Editar cadastro" : "Dados do cadastro"}
@@ -786,6 +812,32 @@ export function CepSearch() {
               onChangeText={setComplemento}
               style={styles.input}
             />
+            <View style={styles.storageModeBox}>
+              <Text style={styles.storageModeLabel}>Salvar em:</Text>
+              <RadioButton.Group
+                onValueChange={(value) => setStorageMode(value as 'local' | 'online')}
+                value={storageMode}
+              >
+                <View style={styles.storageModeOption}>
+                  <RadioButton value="local" />
+                  <View style={styles.storageModeTextGroup}>
+                    <Text style={styles.storageModeOptionLabel}>Local (SQLite)</Text>
+                    <Text style={styles.storageModeDescription}>
+                      Salva no banco local SQLite.
+                    </Text>
+                  </View>
+                </View>
+                <View style={styles.storageModeOption}>
+                  <RadioButton value="online" />
+                  <View style={styles.storageModeTextGroup}>
+                    <Text style={styles.storageModeOptionLabel}>Online (MongoDB)</Text>
+                    <Text style={styles.storageModeDescription}>
+                      Envia para o backend online MongoDB. Use um servidor remoto ou local em http://localhost:3334.
+                    </Text>
+                  </View>
+                </View>
+              </RadioButton.Group>
+            </View>
             <HelperText type="error" visible={Boolean(cpfError)}>
               {cpfError}
             </HelperText>
@@ -796,10 +848,11 @@ export function CepSearch() {
                 setCadastroModalVisible(false);
                 resetForm();
               }}
+              textColor="#1f51ba"
             >
               Cancelar
             </Button>
-            <Button mode="contained" onPress={handleCadastroSubmit}>
+            <Button mode="contained" buttonColor="#1f51ba" onPress={handleCadastroSubmit}>
               {editingUserId ? "Salvar alterações" : "Salvar"}
             </Button>
           </Dialog.Actions>
@@ -811,6 +864,7 @@ export function CepSearch() {
             setDeleteDialogVisible(false);
             setDeleteTargetId(null);
           }}
+          style={styles.dialog}
         >
           <Dialog.Title>Excluir cadastro</Dialog.Title>
           <Dialog.Content>
@@ -844,12 +898,20 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     padding: 16,
     paddingBottom: 28,
+    backgroundColor: '#ffffff',
+  },
+  titleWrapper: {
+    alignItems: 'center',
+    marginBottom: 12,
   },
   title: {
-    marginBottom: 12,
+    color: '#000000',
+    fontSize: 24,
+    fontWeight: 'bold',
   },
   input: {
     marginBottom: 10,
+    backgroundColor: '#ffffff',
   },
   button: {
     marginTop: 2,
@@ -862,13 +924,54 @@ const styles = StyleSheet.create({
   },
   card: {
     marginTop: 8,
+    backgroundColor: '#ffffff',
+  },
+  registeredCard: {
+    marginBottom: 2,
+    backgroundColor: '#ffffff',
+  },
+  dialog: {
+    backgroundColor: '#ffffff',
   },
   sectionTitle: {
     marginBottom: 10,
+    color: '#000000',
+    fontSize: 16,
+    fontWeight: 'bold',
   },
   buttonWrapper: {
     marginTop: 8,
     alignItems: "center",
+  },
+  storageModeBox: {
+    borderWidth: 1,
+    borderColor: '#d0d7ff',
+    borderRadius: 10,
+    backgroundColor: '#f6f8ff',
+    padding: 12,
+    marginBottom: 12,
+  },
+  storageModeLabel: {
+    fontSize: 14,
+    fontWeight: '600',
+    marginBottom: 8,
+  },
+  storageModeOption: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+    marginBottom: 8,
+  },
+  storageModeTextGroup: {
+    flex: 1,
+  },
+  storageModeOptionLabel: {
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  storageModeDescription: {
+    fontSize: 12,
+    color: '#5f6b88',
   },
   dividerSection: {
     flexDirection: "row",
@@ -892,11 +995,11 @@ const styles = StyleSheet.create({
     fontSize: 12,
     letterSpacing: 0.4,
     textTransform: "uppercase",
-    color: "#6b6b6b",
+    color: "#000000",
   },
   dividerCount: {
     fontSize: 12,
-    color: "#6b6b6b",
+    color: "#000000",
     backgroundColor: "rgba(120, 120, 120, 0.1)",
     paddingHorizontal: 8,
     paddingVertical: 2,
@@ -916,9 +1019,6 @@ const styles = StyleSheet.create({
   registeredList: {
     gap: 10,
   },
-  registeredCard: {
-    marginBottom: 2,
-  },
   cardActions: {
     marginTop: 10,
     flexDirection: "row",
@@ -933,13 +1033,16 @@ const styles = StyleSheet.create({
   },
   registeredName: {
     marginBottom: 6,
+    fontSize: 16,
+    fontWeight: 'bold',
   },
   registeredInfo: {
     marginBottom: 2,
+    color: '#000000',
   },
   stateSelectTrigger: {
     borderWidth: 1,
-    borderColor: "#787878",
+    borderColor: "#1f51ba",
     borderRadius: 4,
     paddingHorizontal: 12,
     paddingVertical: 8,

@@ -9,7 +9,8 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "lint": "expo lint",
-    "api": "ts-node server.ts"
+    "api": "ts-node server.ts",
+    "api-mongo": "ts-node server-mongo.ts"
   },
   "dependencies": {
     "@expo/vector-icons": "^15.0.3",
@@ -41,7 +42,8 @@
     "react-native-web": "~0.21.0",
     "react-native-worklets": "0.5.1",
     "sqlite": "^5.1.1",
-    "sqlite3": "^5.1.7"
+    "sqlite3": "^5.1.7",
+    "mongodb": "^5.11.0"
   },
   "devDependencies": {
     "@types/react": "~19.1.0",
